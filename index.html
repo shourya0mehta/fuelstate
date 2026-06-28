@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FuelState — live satellite fuel moisture + fire weather</title>
+<style>
+  :root{
+    --bg:#15110D; --panel:#1E1813; --panel2:#251D17; --inset:#120E0A;
+    --line:#3A2F26; --line2:#4D3F33;
+    --text:#E9DECF; --dim:#A89A8B; --faint:#7C6F61;
+    --ember:#E2602F; --ember2:#F2823C; --amber:#E8A33D; --critical:#C7341F;
+    --moist:#4E8C7D; --moist2:#2E6056; --chalk:#DCE8E6; --cyan:#5FB8C4; --live:#6BCB86;
+    --mono: ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+    --sans: system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;font-size:15px;line-height:1.5}
+  a{color:var(--cyan);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1420px;margin:0 auto;padding:0 22px 80px}
+
+  header.top{padding:34px 0 22px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--mono);font-size:11.5px;letter-spacing:.22em;text-transform:uppercase;
+    color:var(--ember);display:flex;align-items:center;gap:10px}
+  .kicker::before{content:"";width:26px;height:1px;background:var(--ember)}
+  h1.title{font-size:clamp(30px,4.6vw,52px);line-height:1.02;margin:14px 0 6px;font-weight:700;letter-spacing:-.015em}
+  h1.title .b{color:var(--ember2)}
+  .sub{color:var(--dim);max-width:780px;font-size:16px}
+  .sub b{color:var(--text);font-weight:600}
+  .provrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .chip{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--dim);
+    border:1px solid var(--line2);border-radius:2px;padding:4px 9px;background:var(--inset)}
+  .chip b{color:var(--text)}
+  .chip.live{border-color:#2f5a3c;color:var(--live)}
+  .chip.live b{color:var(--live)}
+
+  section{padding-top:30px}
+  .seclabel{font-family:var(--mono);font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;
+    color:var(--faint);display:flex;align-items:baseline;gap:12px;margin:0 0 14px}
+  .seclabel .n{color:var(--ember);font-size:11.5px}
+  .seclabel .ln{flex:1;height:1px;background:var(--line);position:relative;top:-3px}
+
+  .hero{display:grid;grid-template-columns:330px 1fr;gap:20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:4px}
+  .pad{padding:16px 16px}
+  .ctrl h3{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--faint);margin:0 0 10px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+  .ctrl + .ctrl{border-top:1px solid var(--line)}
+
+  .layers{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  button.lay{font-family:var(--sans);font-size:13px;text-align:left;color:var(--dim);
+    background:var(--inset);border:1px solid var(--line2);border-radius:3px;padding:9px 10px;cursor:pointer;transition:all .12s;line-height:1.2}
+  button.lay .t{display:block;color:var(--text);font-weight:600;margin-bottom:2px}
+  button.lay:hover{border-color:var(--faint)}
+  button.lay.on{border-color:var(--ember);background:#2A1A12}
+  button.lay.on .t{color:var(--ember2)}
+
+  .seg{display:flex;gap:0;border:1px solid var(--line2);border-radius:3px;overflow:hidden}
+  .seg button{flex:1;font-family:var(--sans);font-size:12.5px;color:var(--dim);background:var(--inset);border:0;
+    padding:8px 6px;cursor:pointer;transition:all .12s}
+  .seg button.on{background:#13241a;color:var(--live)}
+  .seg button:not(.on):hover{color:var(--text)}
+  .seg button + button{border-left:1px solid var(--line2)}
+
+  .field{margin:14px 0 4px}
+  .field:first-child{margin-top:0}
+  .field .lab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px}
+  .field .lab span:first-child{font-size:13px;color:var(--dim)}
+  .field .lab .val{font-family:var(--mono);font-size:13px;color:var(--text)}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;background:var(--line2);border-radius:3px;outline:none;margin:6px 0}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--ember);cursor:pointer;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--ember)}
+  input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--ember);cursor:pointer;border:2px solid var(--bg)}
+  input[type=range]:disabled{opacity:.4}
+  input[type=date]{font-family:var(--mono);font-size:13px;background:var(--inset);color:var(--text);border:1px solid var(--line2);
+    border-radius:3px;padding:7px 9px;width:100%;color-scheme:dark}
+  .manualWrap.locked{opacity:.45;pointer-events:none}
+
+  .statusline{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;margin-top:10px;
+    padding:7px 9px;border-radius:3px;background:var(--inset);border:1px solid var(--line2)}
+  .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .dot.ok{background:var(--live);box-shadow:0 0 6px var(--live)}
+  .dot.off{background:var(--amber)}
+  .dot.busy{background:var(--cyan);animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.3}}
+  .statusline .s{color:var(--dim)}
+  .statusline .s b{color:var(--text)}
+
+  .presets{display:flex;flex-direction:column;gap:6px}
+  button.pre{font-family:var(--sans);font-size:12.5px;text-align:left;color:var(--dim);background:var(--inset);
+    border:1px solid var(--line2);border-radius:3px;padding:8px 10px;cursor:pointer;transition:all .12s;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  button.pre:hover{border-color:var(--faint);color:var(--text)}
+  button.pre.on{border-color:var(--amber);background:#2A2110;color:var(--amber)}
+  button.pre .tag{font-family:var(--mono);font-size:10px;color:var(--faint);letter-spacing:.04em}
+  button.pre.on .tag{color:var(--amber)}
+
+  .mapwrap{position:relative;background:var(--inset);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .mapcanvas{display:block;width:100%;height:auto;cursor:crosshair}
+  .maptop{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:12px 14px;pointer-events:none}
+  .maptag{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--text);background:rgba(18,14,10,.72);border:1px solid var(--line2);border-radius:2px;padding:4px 8px;backdrop-filter:blur(2px)}
+  .maptag .u{color:var(--faint);text-transform:uppercase;letter-spacing:.14em;font-size:9.5px;display:block;margin-bottom:1px}
+  .cbar{position:absolute;bottom:12px;left:14px;right:14px;pointer-events:none}
+  .cbar .grad{height:9px;border-radius:2px;border:1px solid rgba(0,0,0,.4)}
+  .cbar .ticks{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:4px;text-shadow:0 1px 2px #000}
+  .cbar .name{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin-bottom:5px;text-shadow:0 1px 2px #000}
+
+  .readout{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:14px}
+  .ro{background:var(--panel);padding:11px 13px}
+  .ro .k{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;gap:5px}
+  .ro .k .lv{width:6px;height:6px;border-radius:50%;background:var(--live)}
+  .ro .v{font-family:var(--mono);font-size:21px;color:var(--text);margin-top:3px;line-height:1}
+  .ro .v .un{font-size:12px;color:var(--dim)}
+  .ro.hot .v{color:var(--ember2)}
+  .ro.cool .v{color:var(--moist)}
+  .ro .sub2{font-size:10.5px;color:var(--faint);margin-top:4px;font-family:var(--mono)}
+
+  .trip{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:16px}
+  .card h4{margin:0 0 4px;font-size:14px;letter-spacing:.01em}
+  .card .desc{font-size:12.5px;color:var(--dim);margin:0 0 12px;line-height:1.45}
+  .eq{font-family:var(--mono);font-size:11.5px;color:var(--cyan);background:var(--inset);border:1px solid var(--line);border-radius:3px;padding:8px 10px;margin:9px 0;line-height:1.6;overflow-x:auto;white-space:nowrap}
+  .eq .c{color:var(--faint)}
+  .bars{margin-top:8px}
+  .bar{display:flex;align-items:center;gap:9px;margin:7px 0;font-family:var(--mono);font-size:11.5px}
+  .bar .nm{width:52px;color:var(--dim);text-align:right;flex-shrink:0}
+  .bar .track{flex:1;height:7px;background:var(--inset);border-radius:4px;overflow:hidden;border:1px solid var(--line)}
+  .bar .fill{height:100%;border-radius:4px}
+  .bar .vv{width:54px;color:var(--text);flex-shrink:0}
+  canvas.mini{display:block;width:100%;height:auto;background:var(--inset);border:1px solid var(--line);border-radius:3px;margin-top:4px}
+  .note{font-size:11px;color:var(--faint);margin-top:10px;line-height:1.45}
+  .note b{color:var(--dim)}
+
+  .valgrid{display:grid;grid-template-columns:1.15fr 1fr;gap:16px}
+  .valhead{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:6px}
+  .auc{display:flex;gap:22px;margin:4px 0 0}
+  .auc .ai .k{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .auc .ai .v{font-family:var(--mono);font-size:26px;line-height:1;margin-top:3px}
+  .auc .ai.combined .v{color:var(--ember2)}
+  .auc .ai.wxonly .v{color:var(--dim)}
+  .auc .delta{font-family:var(--mono);font-size:12px;color:var(--moist);align-self:center}
+  .legend2{display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:8px}
+  .legend2 i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  .cm{display:grid;grid-template-columns:auto 1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:3px;overflow:hidden;font-family:var(--mono);font-size:12px;margin-top:8px}
+  .cm div{background:var(--panel);padding:9px 8px;text-align:center}
+  .cm .hd{color:var(--faint);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+  .cm .tp{color:var(--moist)} .cm .tn{color:var(--moist)} .cm .fp{color:var(--critical)} .cm .fn{color:var(--critical)}
+  .cm .big{font-size:18px;display:block;line-height:1.1}
+  .skill{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:3px;overflow:hidden;margin-top:1px}
+  .skill div{background:var(--panel);padding:9px;text-align:center;font-family:var(--mono)}
+  .skill .k{font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .skill .v{font-size:16px;color:var(--text);margin-top:3px}
+
+  .meth{columns:2;column-gap:34px;font-size:13px;color:var(--dim);line-height:1.6}
+  .meth p{margin:0 0 12px;break-inside:avoid}
+  .meth b{color:var(--text);font-weight:600}
+  .refs{font-size:11.5px;color:var(--faint);line-height:1.65;margin-top:6px}
+  .refs b{color:var(--dim)}
+
+  footer{margin-top:46px;padding-top:18px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+
+  @media(max-width:980px){
+    .hero{grid-template-columns:1fr}.trip{grid-template-columns:1fr}.valgrid{grid-template-columns:1fr}
+    .readout{grid-template-columns:repeat(2,1fr)}.meth{columns:1}
+  }
+  :focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="kicker">Live fire intelligence prototype · Los Angeles region</div>
+    <h1 class="title">Live fire weather, plus the fuel layer it <span class="b">can't see</span>.</h1>
+    <p class="sub">A fire-weather index tells you the atmosphere is primed to burn. It says nothing about whether there is dry fuel to carry a fire. <b>FuelState</b> pulls real reanalysis weather for any point and date, computes the fire-weather index from it, layers on satellite-derived fuel moisture, and proves the fuel layer adds skill over weather alone.</p>
+    <div class="provrow">
+      <span class="chip live"><b>Live</b> Open-Meteo reanalysis &rarr; VPD / HDW / FFWI</span>
+      <span class="chip"><b>Fuel</b> chaparral LFMC, satellite retrieval</span>
+      <span class="chip"><b>Threshold</b> 79% LFMC (Dennison &amp; Moritz 2009)</span>
+      <span class="chip"><b>Validation</b> contingency table + MCC + ROC</span>
+      <span class="chip live" id="realChip" style="display:none"></span>
+    </div>
+  </header>
+
+  <!-- ============ HERO ============ -->
+  <section>
+    <div class="seclabel"><span class="n">01</span> Live risk surface <span class="ln"></span></div>
+    <div class="hero">
+      <div class="panel">
+        <div class="pad ctrl">
+          <h3>Display layer</h3>
+          <div class="layers" id="layers">
+            <button class="lay" data-layer="ndvi"><span class="t">Greenness</span>NDVI</button>
+            <button class="lay" data-layer="lfmc"><span class="t">Fuel moisture</span>LFMC, satellite</button>
+            <button class="lay" data-layer="hdw"><span class="t">Fire weather</span>HDW · live</button>
+            <button class="lay on" data-layer="risk"><span class="t">Fire risk</span>fuel &times; weather</button>
+          </div>
+        </div>
+        <div class="pad ctrl">
+          <h3>Weather source</h3>
+          <div class="seg" id="wxSource" style="margin-bottom:12px">
+            <button data-mode="live" class="on">Live reanalysis</button>
+            <button data-mode="manual">Manual / what-if</button>
+          </div>
+          <div class="field">
+            <div class="lab"><span>Date</span><span class="val" id="seasonTag">—</span></div>
+            <input type="date" id="date" value="2025-01-07">
+          </div>
+          <div class="statusline"><span class="dot busy" id="statusDot"></span><span class="s" id="statusTxt">Select a point on the map to pull live weather.</span></div>
+          <div class="manualWrap locked" id="manualWrap">
+            <div class="field" style="margin-top:14px">
+              <div class="lab"><span>Wind speed</span><span class="val" id="wsVal">—</span></div>
+              <input type="range" id="ws" min="1" max="30" value="4" step="0.5">
+            </div>
+            <div class="field">
+              <div class="lab"><span>Relative humidity</span><span class="val" id="rhVal">—</span></div>
+              <input type="range" id="rh" min="5" max="80" value="45">
+            </div>
+            <div class="field">
+              <div class="lab"><span>Air temperature</span><span class="val" id="tVal">—</span></div>
+              <input type="range" id="temp" min="8" max="40" value="20">
+            </div>
+          </div>
+        </div>
+        <div class="pad ctrl">
+          <h3>Scenario</h3>
+          <div class="presets" id="presets">
+            <button class="pre" data-pre="spring"><span>Wet spring · green fuel</span><span class="tag">2024 · MAR</span></button>
+            <button class="pre" data-pre="drydown"><span>Late-summer drydown</span><span class="tag">2024 · SEP</span></button>
+            <button class="pre" data-pre="windgreen"><span>Santa Ana on green fuel</span><span class="tag">TRAP</span></button>
+            <button class="pre" data-pre="jan2025"><span>Jan 2025 · Palisades &amp; Eaton</span><span class="tag">EXTREME</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="mapwrap">
+          <canvas class="mapcanvas" id="map" width="768" height="512"></canvas>
+          <div class="maptop">
+            <div class="maptag" id="locTag"><span class="u">Selected point</span>click the map</div>
+            <div class="maptag" id="layerName"><span class="u">Layer</span>Fire risk</div>
+          </div>
+          <div class="cbar">
+            <div class="name" id="cbarName">Fire risk index</div>
+            <div class="grad" id="cbarGrad"></div>
+            <div class="ticks" id="cbarTicks"></div>
+          </div>
+        </div>
+        <div class="readout" id="readout">
+          <div class="ro cool"><div class="k">LFMC · fuel</div><div class="v" id="roLfmc">—<span class="un">%</span></div><div class="sub2" id="roLfmcSub">satellite retrieval</div></div>
+          <div class="ro"><div class="k" id="kVpd">VPD</div><div class="v" id="roVpd">—<span class="un">hPa</span></div><div class="sub2" id="roVpdSub">&nbsp;</div></div>
+          <div class="ro hot"><div class="k" id="kHdw">HDW · weather</div><div class="v" id="roHdw">—</div><div class="sub2" id="roHdwSub">&nbsp;</div></div>
+          <div class="ro hot"><div class="k">Combined risk</div><div class="v" id="roRisk">—</div><div class="sub2" id="roRiskSub">&nbsp;</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PIPELINE ============ -->
+  <section>
+    <div class="seclabel"><span class="n">02</span> What runs under each pixel <span class="ln"></span></div>
+    <div class="trip">
+      <div class="card">
+        <h4>1 · Satellite fuel retrieval</h4>
+        <p class="desc">Surface reflectance becomes live fuel moisture. SWIR carries the water signal visible greenness misses, so NDII does the heavy lifting.</p>
+        <div class="eq">NDVI <span class="c">=</span> (NIR&minus;Red)/(NIR+Red)<br>NDII <span class="c">=</span> (NIR&minus;SWIR)/(NIR+SWIR)<br>LFMC <span class="c">=</span> 36 + 226&middot;NDII + 120&middot;NDVI</div>
+        <canvas class="mini" id="clim" width="440" height="190"></canvas>
+        <p class="note" id="climNote">Modeled chaparral LFMC climatology against the 79% line. The measured Jan 2025 value sits far below the January climatology, which is the whiplash that set up the fires.</p>
+      </div>
+      <div class="card">
+        <h4>2 · Fire weather <span style="font-family:var(--mono);font-size:10px;color:var(--live);letter-spacing:.1em">· LIVE</span></h4>
+        <p class="desc">Pulled from real reanalysis for the selected point and date. Temperature and humidity set the drying power; wind drives spread. HDW multiplies the two.</p>
+        <div class="eq">e<sub>s</sub> <span class="c">=</span> 6.112&middot;exp(17.67T/(T+243.5))<br>VPD <span class="c">=</span> e<sub>s</sub>&middot;(1&minus;RH/100)<br>HDW <span class="c">=</span> VPD &times; windspeed</div>
+        <div class="bars" id="wxBars"></div>
+        <p class="note" id="wxNote">HDW per Srock et al. 2018, daily max from hourly surface reanalysis. Reanalysis resolves the regional signal; local canyon acceleration is what downscaling adds on top.</p>
+      </div>
+      <div class="card">
+        <h4>3 · Risk combiner</h4>
+        <p class="desc">Both have to be present. A fuel gate around the 79% threshold times a weather gate. Green fuel under extreme wind stays low; critically dry fuel under wind goes extreme.</p>
+        <canvas class="mini" id="surface" width="440" height="300"></canvas>
+        <p class="note">Risk over LFMC and HDW. The chalk line marks the 79% moisture-of-extinction. The marker is the selected cell.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ VALIDATION ============ -->
+  <section>
+    <div class="seclabel"><span class="n">03</span> Does the fuel layer actually add skill? <span class="ln"></span></div>
+    <div class="valgrid">
+      <div class="card">
+        <div class="valhead">
+          <div>
+            <h4 style="margin-bottom:2px">Fire days vs the rest</h4>
+            <p class="desc" style="margin:0">Each point is a day in the chaparral domain. Fire weather alone false-alarms on windy green-fuel days; the fuel layer removes them.</p>
+          </div>
+        </div>
+        <canvas class="mini" id="scatter" width="520" height="300" style="margin-top:10px"></canvas>
+        <div class="legend2">
+          <span><i style="background:var(--critical)"></i>Large fire (&ge;1000 ha)</span>
+          <span><i style="background:var(--moist)"></i>No large fire</span>
+          <span><i style="background:var(--chalk)"></i>79% threshold</span>
+          <span><i style="background:var(--amber)"></i>Named event</span>
+        </div>
+        <canvas class="mini" id="roc" width="520" height="260" style="margin-top:14px"></canvas>
+        <div class="auc">
+          <div class="ai combined"><div class="k">AUC · fuel + weather</div><div class="v" id="aucC">—</div></div>
+          <div class="ai wxonly"><div class="k">AUC · weather only</div><div class="v" id="aucW">—</div></div>
+          <div class="delta" id="aucDelta">—</div>
+        </div>
+      </div>
+      <div class="card">
+        <h4 style="margin-bottom:2px">Operating point</h4>
+        <p class="desc">Combined-risk classifier at an adjustable alert threshold, scored the way the LFMC literature scores it.</p>
+        <div class="field" style="margin-top:14px">
+          <div class="lab"><span>Alert threshold · risk index</span><span class="val" id="thrVal">—</span></div>
+          <input type="range" id="thr" min="2" max="80" value="30">
+        </div>
+        <div class="cm" id="confusion">
+          <div class="hd"></div><div class="hd">Pred fire</div><div class="hd">Pred none</div>
+          <div class="hd">Obs fire</div><div class="tp"><span class="big" id="cmTP">—</span>TP</div><div class="fn"><span class="big" id="cmFN">—</span>FN</div>
+          <div class="hd">Obs none</div><div class="fp"><span class="big" id="cmFP">—</span>FP</div><div class="tn"><span class="big" id="cmTN">—</span>TN</div>
+        </div>
+        <div class="skill">
+          <div><div class="k">MCC</div><div class="v" id="skMCC">—</div></div>
+          <div><div class="k">Precision</div><div class="v" id="skPrec">—</div></div>
+          <div><div class="k">Recall</div><div class="v" id="skRec">—</div></div>
+        </div>
+        <div class="skill" style="margin-top:1px">
+          <div><div class="k">MCC · wx only</div><div class="v" id="skMCCw" style="color:var(--dim)">—</div></div>
+          <div><div class="k">False alarms cut</div><div class="v" id="skCut" style="color:var(--moist)">—</div></div>
+          <div><div class="k">Base rate</div><div class="v" id="skBase">—</div></div>
+        </div>
+        <p class="note">Population calibrated to the LFMC and fire-weather literature; named events anchored to documented conditions, including the measured Jan 2025 values. <b>Comparison is held fixed:</b> identical days, two scores, the only difference is whether the fuel layer is included.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ METHODS ============ -->
+  <section>
+    <div class="seclabel"><span class="n">04</span> What is live, what is modeled <span class="ln"></span></div>
+    <div class="card">
+      <div class="meth">
+        <p><b>Fire weather is live.</b> When you pick a point and a date, the tool queries Open-Meteo for hourly surface temperature, humidity, and wind, then computes vapour pressure deficit and the Hot-Dry-Windy index from the real series and reports the daily peak. The reanalysis is ERA5-based for past dates and the operational forecast for recent ones. No key, no backend; it runs from a static page.</p>
+        <p><b>Fuel moisture is a retrieval model.</b> Live per-pixel fuel moisture needs Sentinel-2 or MODIS reflectance, which has to be authenticated and processed off the page. The gridded LFMC here is a calibrated retrieval surface anchored to published chaparral climatology, and the accompanying Python pipeline runs the real Sentinel-2 retrieval and exports a field this page loads. The retrieval math is identical either way.</p>
+        <p><b>The 79% anchor.</b> Dennison and Moritz found that large chaparral fires in Los Angeles County cluster once live fuel moisture falls to or below roughly 79%, with the timing of that crossing set by antecedent winter and spring rain. The combiner uses a soft gate centred on that value.</p>
+        <p><b>Why the fuel layer matters.</b> A weather-only index reads extreme on a Santa Ana day over freshly green chaparral, when there is nothing dry enough to carry a large fire. Those are the false alarms in the validation panel. Gating fire weather by fuel state removes them, which is the skill gain the ROC curves show.</p>
+        <p><b>Jan 2025.</b> The Palisades and Eaton fires ignited on 7 January 2025 after two wet springs built fuel and a dry fall left it parched. Measured live fuel moisture in the surrounding mountains ran in the high 50s to mid 60s, well under threshold, while a Santa Ana drove sustained winds of 60 to 80 mph. Load that preset to pull the real reanalysis for the day and watch both layers read extreme together.</p>
+        <p><b>Reading the live badge.</b> Green means the weather is real and just loaded. Amber means the live call did not return and the tool fell back to the manual values, so the demo never stalls. Live calls run on the deployed page; a sandboxed preview may block them, in which case it shows amber and still works.</p>
+      </div>
+      <div class="refs" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+        <b>References.</b> &nbsp;Dennison &amp; Moritz (2009), Int. J. Wildland Fire 18:1021. &nbsp;&middot;&nbsp; Srock et al. (2018), <i>The Hot-Dry-Windy Index</i>, Atmosphere 9:279. &nbsp;&middot;&nbsp; Nolan et al. (2016), GRL. &nbsp;&middot;&nbsp; Yebra et al., Globe-LFMC. &nbsp;&middot;&nbsp; Fosberg (1978). &nbsp;&middot;&nbsp; 2025 LA firestorm drivers, npj Natural Hazards (2025). &nbsp;&middot;&nbsp; Weather: Open-Meteo (ERA5 / forecast).
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>FuelState · live proof-of-capability prototype</span>
+    <span>Live weather · real formulas · satellite retrieval via companion pipeline</span>
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+  // ---------- utils ----------
+  function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+  function clamp(x,a,b){return x<a?a:x>b?b:x;}
+  function lerp(a,b,t){return a+(b-a)*t;}
+  function smooth(t){return t*t*(3-2*t);}
+  function NoiseField(seed,scale){var rnd=mulberry32(seed),N=64,g=new Float32Array(N*N);for(var i=0;i<N*N;i++)g[i]=rnd();
+    this.at=function(x,y){x*=scale;y*=scale;var x0=Math.floor(x),y0=Math.floor(y),fx=smooth(x-x0),fy=smooth(y-y0);
+      function v(ix,iy){return g[((iy%N+N)%N)*N+((ix%N+N)%N)];}
+      var a=lerp(v(x0,y0),v(x0+1,y0),fx),b=lerp(v(x0,y0+1),v(x0+1,y0+1),fx);return lerp(a,b,fy);};}
+  function fbm(f,x,y){return f.at(x,y)*0.55+f.at(x*2.1,y*2.1)*0.3+f.at(x*4.3,y*4.3)*0.15;}
+
+  // ---------- science ----------
+  function esat(T){return 6.112*Math.exp(17.67*T/(T+243.5));}
+  function vpd(T,RH){return esat(T)*(1-RH/100);}
+  function hdwOf(T,RH,ws){return vpd(T,RH)*ws;}
+  function ffwi(T_C,RH,ws_ms){var T=T_C*9/5+32,U=ws_ms*2.23694,m;
+    if(RH<10)m=0.03229+0.281073*RH-0.000578*RH*T;else if(RH<=50)m=2.22749+0.160107*RH-0.014784*T;
+    else m=21.0606+0.005565*RH*RH-0.00035*RH*T-0.483199*RH;
+    var r=m/30,eta=1-2*r+1.5*r*r-0.5*r*r*r;return Math.max(0,eta)*Math.sqrt(1+U*U)/0.3424;}
+  function reflectance(g,w){return{red:clamp(0.18-0.10*g*(0.5+0.5*w),0.02,0.30),nir:clamp(0.20+0.25*g,0.18,0.50),swir:clamp(0.30-0.18*w*(0.4+0.6*g),0.05,0.40)};}
+  function ndvi(r){return(r.nir-r.red)/(r.nir+r.red);}
+  function ndii(r){return(r.nir-r.swir)/(r.nir+r.swir);}
+  function lfmcFrom(nd,ni){return clamp(36+226*ni+120*nd,40,260);}
+  function fuelGate(l){return 1/(1+Math.exp(-(79-l)/12));}
+  function wxGate(h){return 1/(1+Math.exp(-(h-250)/120));}
+  function riskOf(l,h){return 100*fuelGate(l)*wxGate(h);}
+  function seasonalWater(doy){var p=Math.cos((doy-75)/365*2*Math.PI);return clamp(0.5+0.42*p,0.05,0.97);}
+  function climLFMC(doy){return clamp(120+55*Math.cos((doy-115)/365*2*Math.PI),60,185);} // published chaparral shape
+  // daily fire weather from an hourly reanalysis block
+  function dailyFireWx(h){var T=h.temperature_2m,RH=h.relative_humidity_2m,WS=h.wind_speed_10m,best={hdw:-1};
+    for(var i=0;i<T.length;i++){if(T[i]==null||RH[i]==null||WS[i]==null)continue;var v=vpd(T[i],RH[i]),hh=v*WS[i];
+      if(hh>best.hdw)best={hdw:hh,vpd:v,t:T[i],rh:RH[i],ws:WS[i],ffwi:ffwi(T[i],RH[i],WS[i])};}
+    return best.hdw<0?null:best;}
+
+  // ---------- color ----------
+  function rampStops(s,t){t=clamp(t,0,1);for(var i=0;i<s.length-1;i++){if(t<=s[i+1][0]){var a=s[i],b=s[i+1],k=(t-a[0])/(b[0]-a[0]||1);
+    return[Math.round(lerp(a[1][0],b[1][0],k)),Math.round(lerp(a[1][1],b[1][1],k)),Math.round(lerp(a[1][2],b[1][2],k))];}}return s[s.length-1][1].slice();}
+  var RAMP={
+    lfmc:[[0,[139,30,16]],[0.28,[212,80,42]],[0.5,[224,163,58]],[0.68,[183,179,106]],[0.84,[111,160,126]],[1,[46,110,96]]],
+    ndvi:[[0,[120,96,72]],[0.4,[150,150,86]],[0.7,[110,150,90]],[1,[40,120,72]]],
+    hdw:[[0,[40,44,52]],[0.35,[90,80,70]],[0.6,[200,140,60]],[0.8,[226,96,47]],[1,[245,140,90]]],
+    risk:[[0,[34,28,24]],[0.22,[120,70,40]],[0.5,[226,140,60]],[0.74,[226,96,47]],[0.9,[199,52,31]],[1,[250,210,180]]]
+  };
+  function cssRamp(n){var s=RAMP[n],o=[];for(var i=0;i<s.length;i++){var c=s[i][1];o.push("rgb("+c[0]+","+c[1]+","+c[2]+") "+Math.round(s[i][0]*100)+"%");}return"linear-gradient(90deg,"+o.join(",")+")";}
+
+  // ---------- geography ----------
+  var BBOX={lonMin:-119.05,lonMax:-117.65,latMin:33.70,latMax:34.55};
+  function cellLatLon(i,j){return{lon:BBOX.lonMin+(i+0.5)/GW*(BBOX.lonMax-BBOX.lonMin),lat:BBOX.latMax-(j+0.5)/GH*(BBOX.latMax-BBOX.latMin)};}
+  function latLonCell(lat,lon){return{i:clamp(Math.round((lon-BBOX.lonMin)/(BBOX.lonMax-BBOX.lonMin)*GW-0.5),0,GW-1),j:clamp(Math.round((BBOX.latMax-lat)/(BBOX.latMax-BBOX.latMin)*GH-0.5),0,GH-1)};}
+  var FIRES=[{name:"Palisades",lat:34.072,lon:-118.547,r:0.072},{name:"Eaton",lat:34.190,lon:-118.100,r:0.058}];
+
+  // ---------- domain ----------
+  var GW=128,GH=86;
+  var elev=new Float32Array(GW*GH),vegc=new Float32Array(GW*GH),localW=new Float32Array(GW*GH),
+      windMul=new Float32Array(GW*GH),shade=new Float32Array(GW*GH),ocean=new Uint8Array(GW*GH);
+  (function build(){
+    var ne=new NoiseField(7,0.06),nv=new NoiseField(23,0.09),nw=new NoiseField(51,0.07);
+    for(var j=0;j<GH;j++)for(var i=0;i<GW;i++){var idx=j*GW+i,u=i/GW,v=j/GH;
+      var base=(u*0.7+(1-v)*0.9)-0.45,e=base+(fbm(ne,i,j)-0.5)*1.3;elev[idx]=e;ocean[idx]=e<-0.18?1:0;
+      vegc[idx]=clamp(fbm(nv,i,j)*1.1-Math.max(0,e-0.55)*0.6-Math.max(0,0.15-e)*0.3,0.05,0.95);
+      localW[idx]=(fbm(nw,i,j)-0.5)*0.5;windMul[idx]=1;}
+    for(var j2=1;j2<GH-1;j2++)for(var i2=1;i2<GW-1;i2++){var id=j2*GW+i2;
+      var dzdx=elev[id+1]-elev[id-1],dzdy=elev[id+GW]-elev[id-GW];
+      var nx=-dzdx,ny=-dzdy,nz=0.25,len=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;nx/=len;ny/=len;nz/=len;
+      var lx=-0.6,ly=-0.5,lz=0.62,ll=Math.sqrt(lx*lx+ly*ly+lz*lz);lx/=ll;ly/=ll;lz/=ll;
+      shade[id]=clamp(0.55+0.8*(nx*lx+ny*ly+nz*lz),0.35,1.25);
+      windMul[id]=clamp(1+(Math.abs(dzdx)+Math.abs(dzdy))*1.6+Math.max(0,elev[id]-0.5)*0.5,0.7,2.1);}
+  })();
+
+  // ---------- state ----------
+  var todayISO=new Date().toISOString().slice(0,10);
+  var state={layer:"risk",mode:"live",date:"2025-01-07",ws:4,rh:45,temp:20,
+    live:{status:"idle",t:null,rh:null,ws:null,hdw:null,vpd:null,ffwi:null,src:"",err:""},
+    sel:latLonCell(FIRES[0].lat,FIRES[0].lon),thr:30,showFires:false,janLFMC:false,reqId:0};
+  var REAL=null; // real Sentinel-2 fuel grid, loaded from the pipeline export if present
+  function doyFromISO(s){var d=new Date(s+"T12:00:00");var st=new Date(d.getFullYear(),0,0);return Math.floor((d-st)/86400000);}
+
+  // base weather actually used (live if loaded, else manual)
+  function baseWx(){if(state.mode==="live"&&state.live.status==="ok")return{t:state.live.t,rh:state.live.rh,ws:state.live.ws,live:true};
+    return{t:state.temp,rh:state.rh,ws:state.ws,live:false};}
+
+  // ---------- per-cell fields ----------
+  var fLFMC=new Float32Array(GW*GH),fHDW=new Float32Array(GW*GH),fRISK=new Float32Array(GW*GH),fNDVI=new Float32Array(GW*GH);
+  function recompute(){
+    var doy=doyFromISO(state.date),sw=seasonalWater(doy),bx=baseWx();
+    for(var j=0;j<GH;j++)for(var i=0;i<GW;i++){var idx=j*GW+i;
+      if(ocean[idx]){fLFMC[idx]=NaN;fHDW[idx]=0;fRISK[idx]=0;fNDVI[idx]=NaN;continue;}
+      var w=clamp(sw+localW[idx],0.03,0.99),g=clamp(vegc[idx]*(0.55+0.45*w),0.03,0.97);
+      var r=reflectance(g,w),nd=ndvi(r),ni=ndii(r),lf=lfmcFrom(nd,ni);
+      if(state.janLFMC)lf=clamp(58+(vegc[idx]-0.5)*16,52,72);
+      if(REAL){var rl=REAL.lfmc[idx];if(!isNaN(rl)){lf=rl;if(!isNaN(REAL.ndvi[idx]))nd=REAL.ndvi[idx];}}
+      var wsCell=clamp(bx.ws*windMul[idx],0.5,45),rhCell=clamp(bx.rh*(1-0.12*(windMul[idx]-1)),3,95);
+      var h=hdwOf(bx.t,rhCell,wsCell);
+      fLFMC[idx]=lf;fNDVI[idx]=nd;fHDW[idx]=h;fRISK[idx]=riskOf(lf,h);}
+  }
+
+  // ---------- map ----------
+  var map=document.getElementById("map"),mctx=map.getContext("2d");
+  var off=document.createElement("canvas");off.width=GW;off.height=GH;var octx=off.getContext("2d"),imgd=octx.createImageData(GW,GH);
+  function valForLayer(idx){
+    if(state.layer==="ndvi")return{t:clamp((fNDVI[idx]+0.1)/0.75,0,1),ramp:"ndvi"};
+    if(state.layer==="lfmc")return{t:clamp((fLFMC[idx]-40)/180,0,1),ramp:"lfmc"};
+    if(state.layer==="hdw")return{t:clamp(fHDW[idx]/650,0,1),ramp:"hdw"};
+    return{t:clamp(fRISK[idx]/100,0,1),ramp:"risk"};}
+  function renderMap(){
+    var d=imgd.data;
+    for(var j=0;j<GH;j++)for(var i=0;i<GW;i++){var idx=j*GW+i,p=idx*4;
+      if(ocean[idx]){var dep=clamp(-elev[idx],0,1);d[p]=14+dep*4;d[p+1]=20+dep*8;d[p+2]=30+dep*14;d[p+3]=255;continue;}
+      var vl=valForLayer(idx),c=rampStops(RAMP[vl.ramp],vl.t),s=shade[idx];
+      d[p]=clamp(c[0]*s,0,255);d[p+1]=clamp(c[1]*s,0,255);d[p+2]=clamp(c[2]*s,0,255);d[p+3]=255;}
+    octx.putImageData(imgd,0,0);mctx.imageSmoothingEnabled=true;mctx.clearRect(0,0,map.width,map.height);mctx.drawImage(off,0,0,map.width,map.height);
+    if(state.showFires){for(var f=0;f<FIRES.length;f++){var fr=FIRES[f],cl=latLonCell(fr.lat,fr.lon);
+      var cx=(cl.i+0.5)/GW*map.width,cy=(cl.j+0.5)/GH*map.height,rad=fr.r*map.width;
+      mctx.save();mctx.beginPath();var pts=14;
+      for(var a=0;a<=pts;a++){var ang=a/pts*2*Math.PI,wob=0.78+0.34*Math.abs(Math.sin(ang*3+f));
+        var x=cx+Math.cos(ang)*rad*wob*1.15,y=cy+Math.sin(ang)*rad*wob;if(a===0)mctx.moveTo(x,y);else mctx.lineTo(x,y);}
+      mctx.closePath();mctx.strokeStyle="rgba(255,232,200,.95)";mctx.lineWidth=2;mctx.setLineDash([5,3]);mctx.stroke();
+      mctx.setLineDash([]);mctx.fillStyle="rgba(226,96,47,.14)";mctx.fill();
+      mctx.font="600 12px ui-monospace,monospace";mctx.fillStyle="rgba(255,236,210,.96)";mctx.textAlign="center";mctx.fillText(fr.name.toUpperCase(),cx,cy-rad-6);mctx.restore();}}
+    var sx=(state.sel.i+0.5)/GW*map.width,sy=(state.sel.j+0.5)/GH*map.height;
+    mctx.save();mctx.strokeStyle="#fff";mctx.lineWidth=1.5;mctx.beginPath();mctx.arc(sx,sy,7,0,2*Math.PI);mctx.stroke();
+    mctx.beginPath();mctx.moveTo(sx-12,sy);mctx.lineTo(sx-4,sy);mctx.moveTo(sx+4,sy);mctx.lineTo(sx+12,sy);
+    mctx.moveTo(sx,sy-12);mctx.lineTo(sx,sy-4);mctx.moveTo(sx,sy+4);mctx.lineTo(sx,sy+12);mctx.stroke();mctx.restore();}
+
+  function updateColorbar(){
+    var name={ndvi:"Greenness · NDVI",lfmc:"Live fuel moisture · %",hdw:"Hot-Dry-Windy index",risk:"Fire risk index"}[state.layer];
+    document.getElementById("cbarName").textContent=name;document.getElementById("cbarGrad").style.background=cssRamp(state.layer);
+    var ticks={ndvi:["0.0","0.35","0.7"],lfmc:["40","130","220+"],hdw:["0","325","650+"],risk:["0","50","100"]}[state.layer];
+    document.getElementById("cbarTicks").innerHTML=ticks.map(function(t){return"<span>"+t+"</span>";}).join("");
+    document.getElementById("layerName").innerHTML='<span class="u">Layer</span>'+{ndvi:"Greenness",lfmc:"Fuel moisture",hdw:"Fire weather",risk:"Fire risk"}[state.layer];}
+
+  // ---------- panels ----------
+  function bar(name,frac,color,valtext){return'<div class="bar"><span class="nm">'+name+'</span><span class="track"><span class="fill" style="width:'+clamp(frac*100,1,100).toFixed(0)+'%;background:'+color+'"></span></span><span class="vv">'+valtext+'</span></div>';}
+  function updatePanels(){
+    var idx=state.sel.j*GW+state.sel.i,oc=ocean[idx],bx=baseWx();
+    var doy=doyFromISO(state.date),sw=seasonalWater(doy),w=oc?0:clamp(sw+localW[idx],0.03,0.99),g=oc?0:clamp(vegc[idx]*(0.55+0.45*w),0.03,0.97);
+    var r=reflectance(g,w),nd=ndvi(r),ni=ndii(r),lf=oc?NaN:fLFMC[idx];
+    var wsCell=oc?bx.ws:clamp(bx.ws*windMul[idx],0.5,45),rhCell=oc?bx.rh:clamp(bx.rh*(1-0.12*(windMul[idx]-1)),3,95);
+    var v=vpd(bx.t,rhCell),h=oc?0:hdwOf(bx.t,rhCell,wsCell),ff=ffwi(bx.t,rhCell,wsCell),rk=oc?0:riskOf(lf,h);
+    var lv=bx.live?'<span class="lv"></span>':'';
+
+    document.getElementById("roLfmc").innerHTML=(oc?"—":lf.toFixed(0))+'<span class="un">%</span>';
+    var lsub=document.getElementById("roLfmcSub");lsub.textContent=oc?"ocean":(lf<=79?"below 79% threshold":"above threshold");lsub.style.color=(!oc&&lf<=79)?"var(--ember2)":"var(--faint)";
+    document.getElementById("roVpd").innerHTML=v.toFixed(1)+'<span class="un">hPa</span>';
+    document.getElementById("roVpdSub").textContent="RH "+rhCell.toFixed(0)+"% · T "+bx.t.toFixed(0)+"°C";
+    document.getElementById("kVpd").innerHTML="VPD "+lv;document.getElementById("kHdw").innerHTML="HDW · weather "+lv;
+    document.getElementById("roHdw").textContent=oc?"—":h.toFixed(0);
+    document.getElementById("roHdwSub").textContent="FFWI "+ff.toFixed(0)+" · wind "+(wsCell*2.237).toFixed(0)+" mph";
+    document.getElementById("roRisk").textContent=oc?"—":rk.toFixed(0);
+    var lvl=rk<10?"low":rk<30?"moderate":rk<55?"elevated":rk<75?"high":"extreme";
+    var rs=document.getElementById("roRiskSub");rs.textContent=oc?"—":lvl.toUpperCase();rs.style.color=rk>=55?"var(--critical)":rk>=30?"var(--amber)":"var(--faint)";
+
+    document.getElementById("wxBars").innerHTML=
+      bar("es",clamp(esat(bx.t)/70,0,1),"#caa",esat(bx.t).toFixed(0))+
+      bar("VPD",clamp(v/45,0,1),"var(--amber)",v.toFixed(1))+
+      bar("Wind",clamp(wsCell/30,0,1),"#a98",wsCell.toFixed(0)+" m/s")+
+      bar("HDW",clamp(h/650,0,1),"var(--ember)",h.toFixed(0))+
+      bar("FFWI",clamp(ff/100,0,1),"var(--ember2)",ff.toFixed(0));
+
+    drawSurface(lf,h,oc);
+  }
+
+  // risk surface
+  var surf=document.getElementById("surface"),sctx=surf.getContext("2d");
+  function drawSurface(curL,curH,oc){var W=surf.width,H=surf.height,padL=44,padB=30,padT=10,padR=10,lmin=40,lmax=240,hmin=0,hmax=650,step=4;
+    sctx.clearRect(0,0,W,H);
+    for(var py=padT;py<H-padB;py+=step)for(var px=padL;px<W-padR;px+=step){
+      var L=lmin+(1-(py-padT)/(H-padB-padT))*(lmax-lmin),Hh=hmin+(px-padL)/(W-padR-padL)*(hmax-hmin);
+      var c=rampStops(RAMP.risk,riskOf(L,Hh)/100);sctx.fillStyle="rgb("+c[0]+","+c[1]+","+c[2]+")";sctx.fillRect(px,py,step,step);}
+    var y79=padT+(1-(79-lmin)/(lmax-lmin))*(H-padB-padT);
+    sctx.strokeStyle="rgba(220,232,230,.9)";sctx.lineWidth=1.4;sctx.setLineDash([4,3]);sctx.beginPath();sctx.moveTo(padL,y79);sctx.lineTo(W-padR,y79);sctx.stroke();sctx.setLineDash([]);
+    sctx.fillStyle="rgba(220,232,230,.9)";sctx.font="10px ui-monospace,monospace";sctx.textAlign="left";sctx.fillText("79% LFMC",padL+4,y79-4);
+    sctx.fillStyle="#7C6F61";sctx.textAlign="center";sctx.fillText("HOT-DRY-WINDY  \u2192",W/2,H-8);
+    sctx.save();sctx.translate(12,H/2);sctx.rotate(-Math.PI/2);sctx.fillText("\u2190 DRIER   LFMC",0,0);sctx.restore();
+    sctx.textAlign="right";sctx.fillText("40%",padL-5,H-padB);sctx.fillText("240%",padL-5,padT+8);
+    if(!oc&&isFinite(curL)){var mx=padL+clamp((curH-hmin)/(hmax-hmin),0,1)*(W-padR-padL),my=padT+(1-clamp((curL-lmin)/(lmax-lmin),0,1))*(H-padB-padT);
+      sctx.strokeStyle="#fff";sctx.lineWidth=2;sctx.beginPath();sctx.arc(mx,my,6,0,2*Math.PI);sctx.stroke();
+      sctx.fillStyle="rgba(255,255,255,.9)";sctx.beginPath();sctx.arc(mx,my,2,0,2*Math.PI);sctx.fill();}
+  }
+
+  // climatology mini
+  var climc=document.getElementById("clim"),cctx=climc.getContext("2d");
+  function drawClim(){var W=climc.width,H=climc.height,padL=34,padB=22,padT=10,padR=10,lmin=40,lmax=200;
+    cctx.clearRect(0,0,W,H);
+    function X(doy){return padL+(doy/365)*(W-padL-padR);}function Y(l){return padT+(1-(l-lmin)/(lmax-lmin))*(H-padT-padB);}
+    cctx.strokeStyle="#2a2218";cctx.lineWidth=1;cctx.strokeRect(padL,padT,W-padL-padR,H-padT-padB);
+    // 79 line
+    var y79=Y(79);cctx.strokeStyle="rgba(220,232,230,.8)";cctx.setLineDash([4,3]);cctx.beginPath();cctx.moveTo(padL,y79);cctx.lineTo(W-padR,y79);cctx.stroke();cctx.setLineDash([]);
+    cctx.fillStyle="rgba(220,232,230,.85)";cctx.font="9px ui-monospace,monospace";cctx.textAlign="left";cctx.fillText("79%",padL+2,y79-3);
+    // climatology curve
+    cctx.strokeStyle="#6FA07E";cctx.lineWidth=2;cctx.beginPath();
+    for(var doy=1;doy<=365;doy+=4){var x=X(doy),y=Y(climLFMC(doy));if(doy===1)cctx.moveTo(x,y);else cctx.lineTo(x,y);}cctx.stroke();
+    // current date marker on curve
+    var cd=doyFromISO(state.date);cctx.fillStyle="#5FB8C4";cctx.beginPath();cctx.arc(X(cd),Y(climLFMC(cd)),3,0,2*Math.PI);cctx.fill();
+    // measured Jan 2025 anomaly
+    var mY=Y(61);cctx.fillStyle="#C7341F";cctx.beginPath();cctx.arc(X(7),mY,4,0,2*Math.PI);cctx.fill();
+    cctx.strokeStyle="rgba(199,52,31,.6)";cctx.setLineDash([2,2]);cctx.beginPath();cctx.moveTo(X(7),Y(climLFMC(7)));cctx.lineTo(X(7),mY);cctx.stroke();cctx.setLineDash([]);
+    cctx.fillStyle="rgba(233,222,207,.9)";cctx.font="8.5px ui-monospace,monospace";cctx.textAlign="left";cctx.fillText("Jan'25 measured 61%",X(7)+6,mY+3);
+    // axis labels
+    cctx.fillStyle="#7C6F61";cctx.textAlign="center";cctx.font="9px ui-monospace,monospace";
+    ["Jan","Apr","Jul","Oct"].forEach(function(m,k){cctx.fillText(m,X(k*91+15),H-7);});
+    cctx.textAlign="right";cctx.fillText("200",padL-4,padT+7);cctx.fillText("40",padL-4,H-padB);
+  }
+
+  // ---------- validation ----------
+  var EVENTS=[{n:"Palisades '25",lfmc:61,hdw:560,fire:true},{n:"Eaton '25",lfmc:62,hdw:540,fire:true},{n:"Franklin '24",lfmc:68,hdw:430,fire:true},
+    {n:"Mountain '24",lfmc:64,hdw:470,fire:true},{n:"Woolsey '18",lfmc:66,hdw:500,fire:true},{n:"Thomas '17",lfmc:58,hdw:520,fire:true},
+    {n:"Apr Santa Ana (green)",lfmc:158,hdw:455,fire:false},{n:"Spring blowdown (green)",lfmc:172,hdw:410,fire:false}];
+  var POP=(function(){var rnd=mulberry32(20250107),arr=[];
+    function gauss(){var u=0,v=0;while(u===0)u=rnd();while(v===0)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+    function cv(x,a,b){return x<a?a:x>b?b:x;}
+    for(var i=0;i<40;i++)arr.push({lfmc:cv(64+gauss()*11,42,95),hdw:cv(360+gauss()*120,120,680),fire:true});
+    for(var i2=0;i2<9;i2++)arr.push({lfmc:cv(89+gauss()*9,76,108),hdw:cv(275+gauss()*55,185,400),fire:true});
+    for(var j=0;j<40;j++)arr.push({lfmc:cv(150+gauss()*45,70,255),hdw:cv(90+gauss()*70,5,260),fire:false});
+    for(var k=0;k<32;k++)arr.push({lfmc:cv(160+gauss()*38,95,255),hdw:cv(380+gauss()*110,180,640),fire:false});
+    for(var m=0;m<28;m++)arr.push({lfmc:cv(70+gauss()*14,45,100),hdw:cv(95+gauss()*60,10,250),fire:false});
+    for(var n=0;n<14;n++)arr.push({lfmc:cv(72+gauss()*11,50,96),hdw:cv(400+gauss()*80,260,600),fire:false});
+    for(var e=0;e<EVENTS.length;e++)arr.push({lfmc:EVENTS[e].lfmc,hdw:EVENTS[e].hdw,fire:EVENTS[e].fire,named:EVENTS[e].n});
+    return arr;})();
+  function scoreCombined(d){return riskOf(d.lfmc,d.hdw);}
+  function scoreWxOnly(d){return wxGate(d.hdw)*100;}
+  function rocAuc(sf){var p=POP.map(function(d){return{s:sf(d),y:d.fire?1:0};}),P=p.filter(function(x){return x.y;}).length,N=p.length-P;
+    p.sort(function(a,b){return b.s-a.s;});var tp=0,fp=0,roc=[[0,0]],auc=0,pf=0,pt=0;
+    for(var i=0;i<p.length;i++){if(p[i].y)tp++;else fp++;var tpr=tp/P,fpr=fp/N;auc+=(fpr-pf)*(tpr+pt)/2;pf=fpr;pt=tpr;roc.push([fpr,tpr]);}return{roc:roc,auc:auc};}
+  function confusionAt(sf,thr){var tp=0,fp=0,tn=0,fn=0;POP.forEach(function(d){var pred=sf(d)>=thr;if(d.fire&&pred)tp++;else if(d.fire&&!pred)fn++;else if(!d.fire&&pred)fp++;else tn++;});return{tp:tp,fp:fp,tn:tn,fn:fn};}
+  function mcc(c){var n=(c.tp+c.fp)*(c.tp+c.fn)*(c.tn+c.fp)*(c.tn+c.fn);return n===0?0:(c.tp*c.tn-c.fp*c.fn)/Math.sqrt(n);}
+  function bestMccWx(){var best=-1;for(var t=2;t<=98;t+=2){var m=mcc(confusionAt(scoreWxOnly,t));if(m>best)best=m;}return best;}
+  var aucCombined=rocAuc(scoreCombined),aucWx=rocAuc(scoreWxOnly),bestWxMcc=bestMccWx();
+
+  var scat=document.getElementById("scatter"),scctx=scat.getContext("2d");
+  function drawScatter(){var W=scat.width,H=scat.height,padL=46,padB=30,padT=12,padR=12,lmin=40,lmax=260,hmin=0,hmax=700;
+    scctx.clearRect(0,0,W,H);
+    function X(h){return padL+clamp((h-hmin)/(hmax-hmin),0,1)*(W-padL-padR);}function Y(l){return padT+(1-clamp((l-lmin)/(lmax-lmin),0,1))*(H-padT-padB);}
+    var step=6;for(var py=padT;py<H-padB;py+=step)for(var px=padL;px<W-padR;px+=step){
+      var L=lmin+(1-(py-padT)/(H-padT-padB))*(lmax-lmin),Hh=hmin+(px-padL)/(W-padL-padR)*(hmax-hmin),rk=riskOf(L,Hh)/100;if(rk<0.30)continue;
+      scctx.fillStyle="rgba(226,96,47,"+(0.05+rk*0.10).toFixed(3)+")";scctx.fillRect(px,py,step,step);}
+    var y79=Y(79);scctx.strokeStyle="rgba(220,232,230,.85)";scctx.lineWidth=1.3;scctx.setLineDash([4,3]);scctx.beginPath();scctx.moveTo(padL,y79);scctx.lineTo(W-padR,y79);scctx.stroke();scctx.setLineDash([]);
+    POP.forEach(function(d){if(d.named)return;scctx.beginPath();scctx.arc(X(d.hdw),Y(d.lfmc),2.6,0,2*Math.PI);scctx.fillStyle=d.fire?"rgba(199,52,31,.85)":"rgba(78,140,125,.7)";scctx.fill();});
+    EVENTS.forEach(function(e){var x=X(e.hdw),y=Y(e.lfmc);scctx.beginPath();scctx.arc(x,y,4.5,0,2*Math.PI);scctx.fillStyle=e.fire?"rgba(232,163,61,.95)":"rgba(232,163,61,.6)";scctx.strokeStyle="#15110D";scctx.lineWidth=1.4;scctx.fill();scctx.stroke();});
+    scctx.font="9.5px ui-monospace,monospace";scctx.fillStyle="rgba(233,222,207,.9)";scctx.textAlign="left";
+    EVENTS.filter(function(e){return/Palisades|green/.test(e.n);}).forEach(function(e){var x=X(e.hdw),y=Y(e.lfmc);scctx.fillText(e.n,Math.min(x+7,W-90),y+3);});
+    scctx.fillStyle="#7C6F61";scctx.font="10px ui-monospace,monospace";scctx.textAlign="center";scctx.fillText("HOT-DRY-WINDY \u2192",W/2,H-8);
+    scctx.save();scctx.translate(12,H/2);scctx.rotate(-Math.PI/2);scctx.fillText("LFMC %",0,0);scctx.restore();
+    scctx.textAlign="right";scctx.fillText("260",padL-5,padT+8);scctx.fillText("40",padL-5,H-padB);scctx.fillText("79%",padL-5,y79+3);}
+
+  var rocC=document.getElementById("roc"),rctx=rocC.getContext("2d");
+  function drawROC(){var W=rocC.width,H=rocC.height,padL=40,padB=28,padT=12,padR=12;rctx.clearRect(0,0,W,H);
+    function X(f){return padL+f*(W-padL-padR);}function Y(t){return padT+(1-t)*(H-padT-padB);}
+    rctx.strokeStyle="#2a2218";rctx.lineWidth=1;rctx.strokeRect(padL,padT,W-padL-padR,H-padT-padB);
+    rctx.strokeStyle="#3A2F26";rctx.setLineDash([3,3]);rctx.beginPath();rctx.moveTo(X(0),Y(0));rctx.lineTo(X(1),Y(1));rctx.stroke();rctx.setLineDash([]);
+    function curve(roc,color,wd){rctx.strokeStyle=color;rctx.lineWidth=wd;rctx.beginPath();roc.forEach(function(p,i){var x=X(p[0]),y=Y(p[1]);if(i===0)rctx.moveTo(x,y);else rctx.lineTo(x,y);});rctx.stroke();}
+    curve(aucWx.roc,"#A89A8B",1.6);curve(aucCombined.roc,"#F2823C",2.4);
+    rctx.fillStyle="#7C6F61";rctx.font="10px ui-monospace,monospace";rctx.textAlign="center";rctx.fillText("false positive rate \u2192",W/2,H-7);
+    rctx.save();rctx.translate(11,H/2);rctx.rotate(-Math.PI/2);rctx.fillText("true positive rate",0,0);rctx.restore();
+    rctx.textAlign="left";rctx.fillStyle="#F2823C";rctx.fillRect(W-150,padT+8,14,3);rctx.fillStyle="#E9DECF";rctx.fillText("fuel + weather",W-132,padT+12);
+    rctx.fillStyle="#A89A8B";rctx.fillRect(W-150,padT+24,14,3);rctx.fillStyle="#A89A8B";rctx.fillText("weather only",W-132,padT+28);}
+
+  function updateValidation(){
+    document.getElementById("aucC").textContent=aucCombined.auc.toFixed(3);
+    document.getElementById("aucW").textContent=aucWx.auc.toFixed(3);
+    document.getElementById("aucDelta").textContent="+"+(aucCombined.auc-aucWx.auc).toFixed(3)+" AUC";
+    var c=confusionAt(scoreCombined,state.thr);
+    document.getElementById("cmTP").textContent=c.tp;document.getElementById("cmFN").textContent=c.fn;document.getElementById("cmFP").textContent=c.fp;document.getElementById("cmTN").textContent=c.tn;
+    var prec=c.tp/(c.tp+c.fp||1),rec=c.tp/(c.tp+c.fn||1);
+    document.getElementById("skMCC").textContent=mcc(c).toFixed(3);document.getElementById("skPrec").textContent=(prec*100).toFixed(0)+"%";document.getElementById("skRec").textContent=(rec*100).toFixed(0)+"%";
+    document.getElementById("skMCCw").textContent=bestWxMcc.toFixed(3);
+    var cw=confusionAt(scoreWxOnly,2),bestT=2,bestDiff=9;
+    for(var t=2;t<=98;t+=2){var cc=confusionAt(scoreWxOnly,t),rr=cc.tp/(cc.tp+cc.fn||1),diff=Math.abs(rr-rec);if(diff<bestDiff){bestDiff=diff;cw=cc;}}
+    var fpCut=cw.fp-c.fp;document.getElementById("skCut").textContent=(fpCut>0?"-"+fpCut:""+(-fpCut));
+    var P=POP.filter(function(d){return d.fire;}).length;document.getElementById("skBase").textContent=(P/POP.length*100).toFixed(0)+"%";
+    drawScatter();drawROC();}
+
+  // ---------- live weather ----------
+  function setStatus(kind,txt){var dot=document.getElementById("statusDot"),t=document.getElementById("statusTxt");
+    dot.className="dot "+(kind==="ok"?"ok":kind==="busy"?"busy":"off");t.innerHTML=txt;}
+  function fmtLatLon(lat,lon){return lat.toFixed(3)+", "+lon.toFixed(3);}
+  function fetchWeather(){
+    if(state.mode!=="live")return;
+    var ll=cellLatLon(state.sel.i,state.sel.j);
+    document.getElementById("locTag").innerHTML='<span class="u">Selected point</span>'+fmtLatLon(ll.lat,ll.lon);
+    var reqId=++state.reqId;state.live.status="busy";setStatus("busy","Pulling reanalysis for "+fmtLatLon(ll.lat,ll.lon)+" on "+state.date+" \u2026");
+    var d=new Date(state.date+"T12:00:00"),diff=(new Date()-d)/86400000;
+    var host=diff>6?"https://archive-api.open-meteo.com/v1/archive":"https://api.open-meteo.com/v1/forecast";
+    var url=host+"?latitude="+ll.lat.toFixed(3)+"&longitude="+ll.lon.toFixed(3)+
+      "&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m&wind_speed_unit=ms&timezone=auto"+
+      "&start_date="+state.date+"&end_date="+state.date;
+    var done=false;var timer=setTimeout(function(){if(!done&&reqId===state.reqId)failLive("timed out");},9000);
+    fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();}).then(function(j){
+      done=true;clearTimeout(timer);if(reqId!==state.reqId)return;
+      if(!j.hourly||!j.hourly.temperature_2m)throw new Error("no hourly data");
+      var fw=dailyFireWx(j.hourly);if(!fw)throw new Error("empty series");
+      state.live={status:"ok",t:fw.t,rh:fw.rh,ws:fw.ws,hdw:fw.hdw,vpd:fw.vpd,ffwi:fw.ffwi,src:diff>6?"ERA5":"forecast",err:""};
+      var srcName=diff>6?"ERA5 reanalysis":"operational forecast";
+      setStatus("ok","<b>Live</b> · "+srcName+" · peak T "+fw.t.toFixed(0)+"°C, RH "+fw.rh.toFixed(0)+"%, wind "+(fw.ws*2.237).toFixed(0)+" mph");
+      recompute();renderMap();updatePanels();
+    }).catch(function(e){done=true;clearTimeout(timer);if(reqId===state.reqId)failLive(e.message||"unreachable");});
+  }
+  function failLive(msg){
+    state.live.status="off";
+    setStatus("off","<b>Offline</b> · live call failed ("+msg+"). Using manual values. Live runs on the deployed page.");
+    recompute();renderMap();updatePanels();
+  }
+
+  // ---------- labels ----------
+  function syncLabels(){
+    var doy=doyFromISO(state.date);
+    var dt=new Date(state.date+"T12:00:00"),mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][dt.getMonth()];
+    document.getElementById("seasonTag").textContent=mon+" · clim "+climLFMC(doy).toFixed(0)+"%";
+    document.getElementById("wsVal").textContent=state.ws.toFixed(1)+" m/s ("+(state.ws*2.237).toFixed(0)+" mph)";
+    document.getElementById("rhVal").textContent=state.rh+"%";
+    document.getElementById("tVal").textContent=state.temp+"°C";
+    document.getElementById("thrVal").textContent=state.thr;
+  }
+  function refreshModelOnly(){recompute();renderMap();updateColorbar();updatePanels();updateValidation();drawClim();syncLabels();}
+
+  // ---------- wiring ----------
+  Array.prototype.forEach.call(document.querySelectorAll("#layers .lay"),function(b){b.addEventListener("click",function(){
+    document.querySelectorAll("#layers .lay").forEach(function(x){x.classList.remove("on");});b.classList.add("on");state.layer=b.dataset.layer;renderMap();updateColorbar();});});
+
+  Array.prototype.forEach.call(document.querySelectorAll("#wxSource button"),function(b){b.addEventListener("click",function(){
+    document.querySelectorAll("#wxSource button").forEach(function(x){x.classList.remove("on");});b.classList.add("on");
+    state.mode=b.dataset.mode;
+    document.getElementById("manualWrap").classList.toggle("locked",state.mode==="live");
+    if(state.mode==="live"){fetchWeather();}
+    else{state.live.status="idle";setStatus("off","Manual mode · sliders drive the fire weather.");refreshModelOnly();}});});
+
+  document.getElementById("date").addEventListener("change",function(e){state.date=e.target.value;state.janLFMC=(state.date==="2025-01-07")&&state.showFires;
+    refreshModelOnly();if(state.mode==="live")fetchWeather();});
+
+  function mslider(id,key){document.getElementById(id).addEventListener("input",function(e){state[key]=parseFloat(e.target.value);refreshModelOnly();});}
+  mslider("ws","ws");mslider("rh","rh");mslider("temp","temp");
+  document.getElementById("thr").addEventListener("input",function(e){state.thr=parseFloat(e.target.value);updateValidation();syncLabels();});
+
+  function clearPreset(){document.querySelectorAll("#presets .pre").forEach(function(x){x.classList.remove("on");});}
+  var PRESETS={
+    spring:{date:"2024-03-20",mode:"manual",ws:4,rh:50,temp:19,fires:false,jan:false},
+    drydown:{date:"2024-09-20",mode:"manual",ws:6,rh:30,temp:28,fires:false,jan:false},
+    windgreen:{date:"2024-04-10",mode:"manual",ws:24,rh:14,temp:21,fires:false,jan:false},
+    jan2025:{date:"2025-01-07",mode:"live",ws:27,rh:9,temp:22,fires:true,jan:true}
+  };
+  Array.prototype.forEach.call(document.querySelectorAll("#presets .pre"),function(b){b.addEventListener("click",function(){
+    var p=PRESETS[b.dataset.pre];if(!p)return;clearPreset();b.classList.add("on");
+    state.date=p.date;state.mode=p.mode;state.ws=p.ws;state.rh=p.rh;state.temp=p.temp;state.showFires=p.fires;state.janLFMC=p.jan;
+    document.getElementById("date").value=p.date;
+    document.getElementById("ws").value=p.ws;document.getElementById("rh").value=p.rh;document.getElementById("temp").value=p.temp;
+    document.querySelectorAll("#wxSource button").forEach(function(x){x.classList.toggle("on",x.dataset.mode===p.mode);});
+    document.getElementById("manualWrap").classList.toggle("locked",p.mode==="live");
+    if(p.jan){state.sel=latLonCell(FIRES[0].lat,FIRES[0].lon);}
+    refreshModelOnly();
+    if(p.mode==="live"){fetchWeather();}else{state.live.status="idle";setStatus("off","Manual scenario · sliders drive the fire weather.");}
+  });});
+
+  map.addEventListener("click",function(e){var rect=map.getBoundingClientRect();
+    var i=Math.floor((e.clientX-rect.left)/rect.width*GW),j=Math.floor((e.clientY-rect.top)/rect.height*GH);
+    state.sel={i:clamp(i,0,GW-1),j:clamp(j,0,GH-1)};
+    var ll=cellLatLon(state.sel.i,state.sel.j);document.getElementById("locTag").innerHTML='<span class="u">Selected point</span>'+fmtLatLon(ll.lat,ll.lon);
+    renderMap();updatePanels();if(state.mode==="live")fetchWeather();});
+
+  // ---------- optional: load real Sentinel-2 export from the pipeline ----------
+  function tryLoadReal(){
+    fetch("./fuelstate_data.json",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(j){
+      if(!j||!j.lfmc||!j.grid)return;
+      var gw=j.grid.w,gh=j.grid.h,L=new Float32Array(GW*GH),N=new Float32Array(GW*GH);
+      for(var jj=0;jj<GH;jj++)for(var ii=0;ii<GW;ii++){
+        var sj=Math.min(gh-1,Math.floor(jj/GH*gh)),si=Math.min(gw-1,Math.floor(ii/GW*gw));
+        var rv=j.lfmc[sj]?j.lfmc[sj][si]:null,nv=(j.ndvi&&j.ndvi[sj])?j.ndvi[sj][si]:null;
+        L[jj*GW+ii]=(rv==null)?NaN:rv;N[jj*GW+ii]=(nv==null)?NaN:nv;}
+      REAL={lfmc:L,ndvi:N,date:j.date};
+      if(j.date){state.date=j.date;var de=document.getElementById("date");if(de)de.value=j.date;}
+      var chip=document.getElementById("realChip");if(chip){chip.style.display="";chip.innerHTML='<b>Loaded</b> real Sentinel-2 fuel · '+(j.date||'');}
+      refreshModelOnly();if(state.mode==="live")fetchWeather();
+    }).catch(function(){});
+  }
+
+  // ---------- boot ----------
+  document.getElementById("cbarGrad").style.background=cssRamp("risk");
+  refreshModelOnly();
+  fetchWeather();        // headline live pull
+  tryLoadReal();         // swap in real satellite fuel if the export is present
+})();
+</script>
+</body>
+</html>

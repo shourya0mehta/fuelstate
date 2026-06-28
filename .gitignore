@@ -1,0 +1,11 @@
+# Python virtual environment
+.venv/
+__pycache__/
+*.pyc
+
+# Earth Engine / Google credentials — NEVER commit these
+.config/earthengine/
+*credentials*
+*.pem
+*.json.key
+client_secret*.json
